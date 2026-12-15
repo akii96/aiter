@@ -645,17 +645,15 @@ def _unrepeatable_stage1(launch):
     and at least one step. The final output is not relaxed (`_check_output`): a case
     where legacy's output does not repeat still fails. A failure of such a case is
     marked (`may_be_legacy_noise`) so the GPU differential may rerun it."""
-    from aiter import QuantType
     from aiter.moev2.segments.asm import asm_stage1
     from aiter.moev2.segments.flydsl import _flydsl_stage1_wrapper
 
-    if (
-        launch.func is asm_stage1
-        and launch.keywords.get("quant_type") != QuantType.per_1x128
-    ):
+    if launch.func is asm_stage1:
         # gfx950, int8 per-tensor Gelu (32, 4096, 384, E128 top8), legacy alone: stage 1
         # differs by up to 2.1 between clean runs (the int8 GEMM2 input by up to 29
         # steps), and some runs write garbage (1e32..2e38) into a few values.
+        # gfx942, fp8 per_1x128 Silu (16, 7168, 2048, E33 top10), legacy alone: stage 1
+        # fp8 rows and block scales also vary between runs.
         return "ASM stage 1 fmoe_stage1_bf16_pertoken{Int8,Fp8}_g1u1_*"
     if launch.func is _flydsl_stage1_wrapper and str(
         launch.keywords.get("kernelName", "")

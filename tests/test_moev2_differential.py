@@ -320,7 +320,11 @@ def test_an_asm_1x128_stage1_row_runs_as_legacy_does(monkeypatch, tmp_path):
     import pandas as pd
     import torch
     from moe_dispatch import gpu_differential
-    from moe_dispatch.differential import captured_logs, moev2_mode
+    from moe_dispatch.differential import (
+        captured_logs,
+        may_be_legacy_noise,
+        moev2_mode,
+    )
 
     import aiter.fused_moe as fm
     from aiter import dtypes
@@ -371,7 +375,14 @@ def test_an_asm_1x128_stage1_row_runs_as_legacy_does(monkeypatch, tmp_path):
     with moev2_mode("off"), captured_logs() as logs:
         fm.fused_moe(**gpu_differential._make_call("a8w8_blockscale", case))
     assert any("pertokenFp8_blockscale" in msg for _, msg in logs), logs
-    assert gpu_differential.run_case("a8w8_blockscale", case) is None
+    # Legacy's ASM 1x128 stage 1 occasionally varies on gfx942 too (todo 5.128), so
+    # retry on legacy noise the same way gpu_differential._child does.
+    problem = gpu_differential.run_case("a8w8_blockscale", case)
+    for _ in range(max(gpu_differential._RERUNS, 5)):
+        if not problem or not may_be_legacy_noise(problem):
+            break
+        problem = gpu_differential.run_case("a8w8_blockscale", case)
+    assert problem is None, problem
 
 
 def _kernel(*args, **kwargs):
